@@ -101,6 +101,7 @@ async fn setup_with_prefix(prefix: &str) -> (MockServer, Handler) {
 		path: "/users/{user_id}".to_string(),
 		allowed_headers: HashSet::from(["X-Request-ID".to_string()]),
 		content_type: None,
+		body_required: false,
 	};
 	let test_tool_doc = Tool::new(
 		Cow::Borrowed("get_doc"),
@@ -131,6 +132,7 @@ async fn setup_with_prefix(prefix: &str) -> (MockServer, Handler) {
 		path: "/v1/{tenant}/{kind}/{id}".to_string(),
 		allowed_headers: HashSet::new(),
 		content_type: None,
+		body_required: false,
 	};
 
 	let test_tool_post = Tool::new(
@@ -173,6 +175,7 @@ async fn setup_with_prefix(prefix: &str) -> (MockServer, Handler) {
 		path: "/users".to_string(),
 		allowed_headers: HashSet::from(["X-API-Key".to_string()]),
 		content_type: None,
+		body_required: true,
 	};
 
 	let backend = SimpleBackend::Opaque(
@@ -584,6 +587,30 @@ async fn test_call_tool_post_with_body() {
 		result.unwrap().structured_content.unwrap(),
 		expected_response
 	);
+}
+
+#[tokio::test]
+async fn test_call_tool_post_rejects_missing_required_body() {
+	let (server, handler) = setup().await;
+	let args = json!({ "name": "New User", "email": "new@example.com" });
+	let result = handler
+		.call_tool(
+			"create_user",
+			Some(args.as_object().unwrap().clone()),
+			&IncomingRequestContext::empty(),
+		)
+		.await
+		.expect("missing required body is a tool error");
+
+	assert!(result.is_error.unwrap_or(false));
+	assert!(
+		result.content[0]
+			.as_text()
+			.expect("tool error includes a text explanation")
+			.text
+			.contains("requires a `body` argument")
+	);
+	assert!(server.received_requests().await.unwrap().is_empty());
 }
 
 #[tokio::test]
@@ -2313,6 +2340,7 @@ fn test_parse_openapi_schema_octet_stream_body() {
 		upstream.content_type.as_deref(),
 		Some("application/octet-stream")
 	);
+	assert!(upstream.body_required);
 
 	let schema = &*tool.input_schema;
 	let properties = schema
@@ -2503,6 +2531,7 @@ async fn test_call_tool_with_binary_body() {
 		path: "/upload".to_string(),
 		allowed_headers: HashSet::new(),
 		content_type: Some("application/octet-stream".to_string()),
+		body_required: true,
 	};
 
 	let backend = SimpleBackend::Opaque(

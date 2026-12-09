@@ -34,6 +34,8 @@ pub struct UpstreamOpenAPICall {
 	pub allowed_headers: HashSet<String>,
 	#[serde(default)]
 	pub content_type: Option<String>,
+	#[serde(default)]
+	pub body_required: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -303,6 +305,7 @@ pub(crate) fn parse_openapi_schema(
 								None => None,
 							};
 
+							let body_required = body.as_ref().is_some_and(|(_, _, required)| *required);
 							if let Some((name, schema, required)) = body {
 								if required {
 									final_schema.required.push(name.clone());
@@ -407,6 +410,7 @@ pub(crate) fn parse_openapi_schema(
 								path: path.clone(),
 								allowed_headers,
 								content_type: request_content_type,
+								body_required,
 							};
 							Ok((tool, upstream))
 						},
@@ -778,6 +782,11 @@ impl Handler {
 			.ok_or_else(|| anyhow::anyhow!("tool {} not found", name))?;
 
 		let args = args.unwrap_or_default();
+		if info.body_required && !args.contains_key(&*BODY_NAME) {
+			return Ok(CallToolResult::error(vec![ContentBlock::text(format!(
+				"Tool '{name}' requires a `body` argument. Put the operation's request fields inside `body`."
+			))]));
+		}
 
 		// --- Parameter Extraction ---
 		let path_params = args
